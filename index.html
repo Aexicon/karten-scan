@@ -116,7 +116,7 @@ const status=(t,cls,busy)=>{const s=$('status');s.className='status '+(cls||'');
 function binarize(g,W,H,p){
   const I=new Float64Array((W+1)*(H+1));
   for(let y=0;y<H;y++){let s=0;for(let x=0;x<W;x++){s+=g[y*W+x];I[(y+1)*(W+1)+x+1]=I[y*(W+1)+x+1]+s}}
-  const R=Math.max(8,Math.round(Math.max(W,H)/40)),T=0.12;
+  const R=Math.max(8,Math.round(Math.max(W,H)/20)),T=0.12;
   for(let y=0;y<H;y++){const y1=Math.max(0,y-R),y2=Math.min(H-1,y+R);
     for(let x=0;x<W;x++){const x1=Math.max(0,x-R),x2=Math.min(W-1,x+R);
       const cnt=(x2-x1+1)*(y2-y1+1),sum=I[(y2+1)*(W+1)+x2+1]-I[y1*(W+1)+x2+1]-I[(y2+1)*(W+1)+x1]+I[y1*(W+1)+x1];
@@ -125,6 +125,7 @@ function binarize(g,W,H,p){
 const KEEP=/@|^(Dr|Prof|Dipl|Ing|Mag|Tel|Fax|Mobil|M|T|F|E)\b/i;
 function keepWord(w){
   const t=w.text.trim();if(!t)return false;
+  if(t==='|')return w.confidence>=80;
   const an=(t.match(/[\p{L}\p{N}@]/gu)||[]).length;if(!an)return false;
   if(KEEP.test(t))return w.confidence>=20;
   if(/^\d+$/.test(t))return t.length>=3?w.confidence>=40:w.confidence>=70;
@@ -223,14 +224,17 @@ function clean(l){
 
 function parse(text){
   const out={};F.forEach(k=>out[k]='');
-  let lines=text.split(/\n|\s[·•|]\s/).map(l=>clean(fixSz(l.replace(/[|_~`«»•·]/g,' ').replace(/\s+/g,' ').trim()))).filter(Boolean);
+  let lines=text.split(/\n|\s[·•\-–]\s/).map(l=>clean(fixSz(l.replace(/\s\|\s/g,' | ').replace(/[_~`«»•·]/g,' ').replace(/\s+/g,' ').trim()))).filter(Boolean);
   const all=lines.join('\n');
   // E-Mail
   const em=all.replace(/\s*@\s*/g,'@').match(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/);
   if(em)out.email=em[0].toLowerCase();
   // Web
   const w=all.match(/\b((https?:\/\/)?(www\.)[A-Za-z0-9.-]+\.[A-Za-z]{2,}(\/\S*)?)/i);
-  if(w)out.url=w[1].toLowerCase();else if(out.email&&!/gmail|gmx|web\.de|yahoo|outlook|hotmail|icloud|t-online/.test(out.email))out.url='www.'+out.email.split('@')[1];
+  const free=/gmail|gmx|web\.de|yahoo|outlook|hotmail|icloud|t-online|aol\.|freenet/;
+  if(w)out.url=w[1].toLowerCase().replace(/^.*?(www\.)/,'$1');
+  if(out.url&&!/^(https?:\/\/)?www\.[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}(\/\S*)?$/.test(out.url))out.url='';
+  if(!out.url&&out.email&&!free.test(out.email))out.url='www.'+out.email.split('@')[1];
   const used=new Set();
   lines.forEach((l,i)=>{if(/@|www\.|https?:/i.test(l)||LBL.test(l)||/:$/.test(l))used.add(i)});
   // Telefon
@@ -255,18 +259,24 @@ function parse(text){
     if(!z||/[+@]/.test(l))return;
     used.add(i);
     if(out.zip)return;
-    out.zip=z[1];out.city=z[2].replace(/\s+(Germany|Deutschland|Austria|Österreich|Schweiz|Switzerland)$/i,'').trim();
-    const pre=l.slice(0,z.index).replace(/[,|]+\s*$/,'').trim();
+    out.zip=z[1];out.city=z[2].split(/\s[-–·]\s?|,|\s{2,}/)[0].replace(/\s+(Germany|Deutschland|Austria|Österreich|Schweiz|Switzerland)$/i,'').trim();
+    const pre=l.slice(0,z.index).replace(/[\s,|·\-–]+$/,'').trim();
     if(pre&&STREET.test(pre))out.street=pre;
     else if(i>0&&(STREET.test(lines[i-1])||/\d+\s?[a-z]?$/i.test(lines[i-1]))&&!/[@+]/.test(lines[i-1])){out.street=lines[i-1];used.add(i-1)}
   });
-  lines.forEach((l,i)=>{if((STREET.test(l)||/^postfach/i.test(l))&&!/@/.test(l)){if(!out.street)out.street=l.replace(/,.*$/,'');used.add(i)}});
+  lines.forEach((l,i)=>{if((STREET.test(l)||/^postfach/i.test(l))&&!/@/.test(l)){if(!out.street)out.street=l.replace(/,.*$/,'').replace(/[\s·\-–]+$/,'');used.add(i)}});
   const ct=all.match(/\b(Deutschland|Germany|Österreich|Austria|Schweiz|Switzerland|Netherlands|Niederlande|France|Frankreich|Italia|Italien|Polska|Polen|China|USA)\b/i);if(ct)out.country=ct[1];
   else if(out.zip&&/^\d{5}$/.test(out.zip))out.country='Deutschland';
   lines.forEach((l,i)=>{if(/^(Deutschland|Germany|Österreich|Austria|Schweiz|Switzerland)$/i.test(l))used.add(i)});
   // Firma
   let oi=lines.findIndex((l,i)=>!used.has(i)&&ORG.test(l));
   if(oi>-1){out.org=lines[oi];used.add(oi)}
+  // Fehlt der Anfang des Firmennamens (z. B. Logo-Schrift), aus der E-Mail-Domain ergänzen
+  if(out.org&&out.email&&!free.test(out.email)){
+    const dom=out.email.split('@')[1].split('.')[0].split('-');const fw=out.org.split(' ')[0].toLowerCase();
+    const k=dom.indexOf(fw);
+    if(k>0)out.org=dom.slice(0,k).map(x=>x.toUpperCase()).join(' ')+' '+out.org;
+  }
   // Name: 2–4 Wörter (ohne Titel), Großbuchstaben, keine Ziffern
   const local=(out.email.split('@')[0]||'').toLowerCase().replace(/[^a-z]/g,'');
   let best=-1,bs=-99,bt=null;
@@ -298,7 +308,7 @@ function parse(text){
     const [a,b]=out.email.split('@')[0].split(/[._-]/);const cap=s=>s?s[0].toUpperCase()+s.slice(1):'';out.first=cap(a);out.last=cap(b);
   }
   if(!out.title){const t=lines.findIndex((l,i)=>!used.has(i)&&TITLE.test(l)&&!/\d{3}/.test(l));if(t>-1){out.title=lines[t];used.add(t)}}
-  if(out.title)out.title=out.title.replace(/[^\p{L}\p{N}&\/(). ,-]/gu,'').replace(/\s+/g,' ').trim();
+  if(out.title)out.title=out.title.replace(/[^\p{L}\p{N}&\/(). ,|-]/gu,'').replace(/\s+/g,' ').trim();
   if(!out.org&&out.email){const d=out.email.split('@')[1].split('.');const n=d[d.length-2];if(n&&!/gmail|gmx|web|yahoo|outlook|hotmail|icloud|online/.test(n))out.org=n[0].toUpperCase()+n.slice(1)}
   return out;
 }
