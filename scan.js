@@ -208,7 +208,10 @@ function parse(text,lg='lat'){
   lines.forEach((l,i)=>{if((STREET.test(l)||/^postfach/i.test(l))&&!/@/.test(l)){if(!out.street)out.street=streetOf(l.replace(/,.*$/,'').replace(/[\s·\-–]+$/,''));used.add(i)}});
   const CTRY='Deutschland|Germany|Österreich|Austria|Schweiz|Switzerland|Netherlands|Niederlande|Nederland|France|Frankreich|Italia|Italien|Italy|Poland|Polska|Polen|China|USA|Greece|Griechenland|Sweden|Schweden|Sverige|Norway|Norwegen|Norge|Denmark|Dänemark|Danmark|Finland|Finnland|Suomi|Turkey|Türkei|Türkiye|Czech Republic|Tschechien|Hungary|Ungarn|Spain|Spanien|España|Belgium|Belgien|Russia|Russland|Ukraine|United Kingdom|UK';
   const ct=all.match(new RegExp('(?:^|[,|·]\\s*)('+CTRY+')\\s*$','im'))||all.match(new RegExp('\\b('+CTRY+')\\b','i'));if(ct&&!out.country)out.country=ct[1];
-  else if(!out.country&&out.zip&&/^\d{5}$/.test(out.zip))out.country='Deutschland';
+  if(!out.country){const cc=(out.mobile||out.phone||'').replace(/[\s().\/-]/g,'').match(/^\+(\d{1,3})/);
+    const C={'49':'Deutschland','43':'Österreich','41':'Schweiz','46':'Schweden','47':'Norwegen','45':'Dänemark','358':'Finnland','354':'Island','90':'Türkei','48':'Polen','420':'Tschechien','421':'Slowakei','7':'Russland','380':'Ukraine','359':'Bulgarien','30':'Griechenland','31':'Niederlande','32':'Belgien','33':'Frankreich','39':'Italien','34':'Spanien','351':'Portugal','44':'Vereinigtes Königreich','353':'Irland','36':'Ungarn','40':'Rumänien','385':'Kroatien','386':'Slowenien','352':'Luxemburg','86':'China','852':'Hongkong','886':'Taiwan','81':'Japan','82':'Südkorea','971':'Vereinigte Arabische Emirate','966':'Saudi-Arabien','968':'Oman','974':'Katar','20':'Ägypten','260':'Sambia','27':'Südafrika','1':'USA','91':'Indien'};
+    if(cc){const d=cc[1];out.country=C[d.slice(0,3)]||C[d.slice(0,2)]||C[d.slice(0,1)]||''}
+    else if(lg==='lat'&&out.zip&&/^\d{5}$/.test(out.zip))out.country='Deutschland';}
   lines.forEach((l,i)=>{if(/^(Deutschland|Germany|Österreich|Austria|Schweiz|Switzerland)$/i.test(l))used.add(i)});
   // Firma: starke Rechtsformen/Institutionen vor schwachen Wörtern, Domain als Hinweis
   const dm=out.email&&!free.test(out.email)?out.email.split('@')[1].split('.'):[];
