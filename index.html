@@ -1,0 +1,301 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Karten-Scan</title>
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Karten-Scan">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<link rel="apple-touch-icon" href="icon.png">
+<link rel="icon" type="image/png" href="favicon.png">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f4f5f8,#0d0f16);--card:light-dark(#fff,#171a24);--ink:light-dark(#10131a,#eef0f6);--mute:light-dark(#5d6474,#9aa1b2);--line:light-dark(#dfe2ea,#2a2f3d);--acc:light-dark(#1240e0,#5b7cff);--ok:light-dark(#0f7a4a,#3ecf8e);--err:#c1121f}
+@supports not (color:light-dark(#000,#fff)){:root{--bg:#f4f5f8;--card:#fff;--ink:#10131a;--mute:#5d6474;--line:#dfe2ea;--acc:#1240e0;--ok:#0f7a4a}@media(prefers-color-scheme:dark){:root{--bg:#0d0f16;--card:#171a24;--ink:#eef0f6;--mute:#9aa1b2;--line:#2a2f3d;--acc:#5b7cff;--ok:#3ecf8e}}}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 -apple-system,system-ui,sans-serif;-webkit-text-size-adjust:100%}
+.wrap{max-width:560px;margin:0 auto;padding:calc(16px + env(safe-area-inset-top)) 16px calc(110px + env(safe-area-inset-bottom))}
+header{display:flex;align-items:center;gap:12px;margin:4px 0 14px}header img{width:44px;height:44px;border-radius:11px;flex:none}
+h1{font:700 26px/1.1 -apple-system,system-ui,sans-serif;margin:0}
+.chips{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 12px}.chip{min-height:40px;padding:0 14px;border-radius:20px;border:1px solid var(--line);background:var(--card);color:var(--ink);font:500 15px -apple-system,system-ui,sans-serif;cursor:pointer}.chip[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.tr{border-collapse:collapse;width:100%;font-size:14px;color:var(--ink)}.tr td{border-top:1px solid var(--line);padding:6px 4px;vertical-align:top;width:50%}
+.shot{position:relative;display:grid;place-items:center;aspect-ratio:85/55;border-radius:14px;background:var(--card);border:2px dashed var(--line);overflow:hidden;cursor:pointer}
+.shot.has{border-style:solid;border-color:transparent}
+.shot img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.empty{text-align:center;color:var(--mute);padding:16px}
+.empty svg{width:56px;height:56px;color:var(--acc);display:block;margin:0 auto 8px}
+.empty b{display:block;color:var(--ink);font-size:17px}
+.status{min-height:24px;margin:12px 2px 4px;font-size:15px;color:var(--mute);display:flex;gap:8px;align-items:center}
+.status.ok{color:var(--ok)}.status.err{color:var(--err)}
+.spin{width:16px;height:16px;border:2px solid var(--line);border-top-color:var(--acc);border-radius:50%;animation:r .8s linear infinite;flex:none}
+@keyframes r{to{transform:rotate(360deg)}}
+form{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:6px 16px 16px;margin-top:8px}
+.f{display:block;padding:10px 0 0}
+.f span{display:block;font-size:13px;color:var(--mute);margin-bottom:4px}
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px}
+input,textarea{width:100%;font:16px -apple-system,system-ui,sans-serif;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:11px 12px;min-height:44px;-webkit-appearance:none}
+textarea{min-height:110px;resize:vertical}
+.notes span{color:var(--acc);font-weight:600}
+.small{font-size:13px;color:var(--mute);margin:10px 2px 0}
+details{margin-top:12px;font-size:14px;color:var(--mute)}
+details pre{white-space:pre-wrap;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px;color:var(--ink);font-size:13px}
+.bar{position:fixed;left:0;right:0;bottom:0;padding:12px 16px calc(12px + env(safe-area-inset-bottom));background:var(--bg);border-top:1px solid var(--line)}
+.row{display:flex;gap:10px;max-width:560px;margin:0 auto}
+.btn{min-height:48px;padding:0 18px;border-radius:12px;border:1px solid var(--line);background:var(--card);color:var(--ink);font:600 16px -apple-system,system-ui,sans-serif;cursor:pointer}
+.btn.pri{flex:1;background:var(--acc);border-color:var(--acc);color:#fff}
+.btn:focus-visible,input:focus-visible,textarea:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*{animation:none!important}}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header><img src="icon.png" alt=""><h1>Visitenkarte scannen</h1></header>
+<div class="chips" role="group" aria-label="Sprache der Karte">
+  <button class="chip" type="button" data-l="lat" aria-pressed="true">Deutsch · Englisch</button>
+  <button class="chip" type="button" data-l="zh" aria-pressed="false" aria-label="Chinesisch">中文</button>
+  <button class="chip" type="button" data-l="ar" aria-pressed="false" aria-label="Arabisch" lang="ar">العربية</button>
+</div>
+
+<label class="shot" id="shot" for="cam">
+  <div class="empty" id="empty">
+    <svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linejoin="round"><path d="M6 15h8l3-5h14l3 5h8v23H6z"/><circle cx="24" cy="26" r="7.5"/></svg>
+    <b>Tippen, um die Karte zu fotografieren</b>
+    Karte flach, gerade und gut beleuchtet
+  </div>
+</label>
+<input type="file" id="cam" accept="image/*" capture="environment" hidden>
+<div class="status" id="status"></div>
+
+<form id="form" autocomplete="off" onsubmit="return false">
+  <div class="two">
+    <label class="f"><span>Vorname</span><input id="first"></label>
+    <label class="f"><span>Nachname</span><input id="last"></label>
+  </div>
+  <label class="f"><span>Firma</span><input id="org"></label>
+  <label class="f"><span>Position</span><input id="title"></label>
+  <label class="f"><span>Mobil</span><input id="mobile" type="tel"></label>
+  <label class="f"><span>Telefon</span><input id="phone" type="tel"></label>
+  <label class="f"><span>E-Mail</span><input id="email" type="email" autocapitalize="off" autocorrect="off"></label>
+  <label class="f"><span>Website</span><input id="url" autocapitalize="off" autocorrect="off"></label>
+  <label class="f"><span>Straße</span><input id="street"></label>
+  <div class="two">
+    <label class="f"><span>PLZ</span><input id="zip" inputmode="numeric"></label>
+    <label class="f"><span>Ort</span><input id="city"></label>
+  </div>
+  <label class="f"><span>Land</span><input id="country"></label>
+  <label class="f notes"><span>Notizen</span><textarea id="note" placeholder="z. B. wo getroffen, worüber gesprochen, was nachfassen …"></textarea></label>
+  <p class="small">Das Datum des Scans und bei chinesischen/arabischen Karten der Originaltext werden automatisch an die Notiz angehängt.</p>
+</form>
+
+<details id="rawbox" hidden><summary>Erkannter Text (zum Kopieren)</summary><pre id="raw" dir="auto"></pre><table class="tr" id="trt" hidden></table></details>
+</div>
+
+<div class="bar"><div class="row">
+  <button class="btn" id="reset" type="button">Neu</button>
+  <button class="btn pri" id="save" type="button">Als Kontakt speichern</button>
+</div></div>
+
+<script src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js"></script>
+<script>
+{
+const $=id=>document.getElementById(id);
+const F=['first','last','org','title','mobile','phone','email','url','street','zip','city','country','note'];
+let worker=null,wlang='',lang='lat',orig='';
+const LANGS={lat:['deu','eng'],zh:['chi_sim','chi_tra','eng'],ar:['ara','eng']};
+const MT={zh:'zh-CN',ar:'ar'};
+try{const l=localStorage.getItem('kscan-lang');if(LANGS[l])lang=l}catch(e){}
+const setChips=()=>document.querySelectorAll('.chip').forEach(b=>b.setAttribute('aria-pressed',b.dataset.l===lang));
+setChips();
+document.querySelectorAll('.chip').forEach(b=>b.addEventListener('click',()=>{lang=b.dataset.l;setChips();try{localStorage.setItem('kscan-lang',lang)}catch(e){}getWorker().then(()=>status('Bereit.','ok')).catch(()=>{})}));
+
+const status=(t,cls,busy)=>{const s=$('status');s.className='status '+(cls||'');s.textContent='';if(busy){const d=document.createElement('div');d.className='spin';s.appendChild(d)}s.appendChild(document.createTextNode(t))};
+
+// Bild verkleinern + Graustufen + Kontrast für bessere Erkennung
+function prep(file){return new Promise((res,rej)=>{const img=new Image();img.onload=()=>{
+  const m=2000,k=Math.min(1,m/Math.max(img.width,img.height));
+  const c=document.createElement('canvas');c.width=Math.round(img.width*k);c.height=Math.round(img.height*k);
+  const x=c.getContext('2d');x.drawImage(img,0,0,c.width,c.height);
+  const d=x.getImageData(0,0,c.width,c.height),p=d.data;let lo=255,hi=0;
+  for(let i=0;i<p.length;i+=4){const g=.299*p[i]+.587*p[i+1]+.114*p[i+2];p[i]=g;if(g<lo)lo=g;if(g>hi)hi=g}
+  const r=Math.max(1,hi-lo);for(let i=0;i<p.length;i+=4){const g=(p[i]-lo)*255/r;p[i]=p[i+1]=p[i+2]=g}
+  x.putImageData(d,0,0);res(c)};img.onerror=rej;img.src=URL.createObjectURL(file)})}
+
+function getWorker(){
+  if(worker&&wlang===lang)return worker;
+  if(worker){const old=worker;old.then(w=>w.terminate()).catch(()=>{})}
+  wlang=lang;
+  worker=Tesseract.createWorker(LANGS[lang],1,{logger:m=>{if(m.status==='recognizing text')status('Text wird erkannt … '+Math.round(m.progress*100)+' %','',true);else if(/load/.test(m.status))status('Sprachdaten werden geladen (nur beim ersten Mal länger) …','',true)}});
+  return worker;
+}
+
+// ---------- Schrift normalisieren + übersetzen ----------
+const CJK=/[\u3400-\u9fff\uf900-\ufaff]/, ARA=/[\u0600-\u06ff\u0750-\u077f\ufb50-\ufdff\ufe70-\ufeff]/;
+function norm(t){
+  t=t.normalize('NFKC')
+   .replace(/[\u0660-\u0669]/g,d=>d.charCodeAt(0)-0x660).replace(/[\u06f0-\u06f9]/g,d=>d.charCodeAt(0)-0x6f0)
+   .replace(/([\u3400-\u9fff])[ \t]+(?=[\u3400-\u9fff])/g,'$1');
+  return t;
+}
+async function translate(line,src){
+  const u='https://api.mymemory.translated.net/get?langpair='+encodeURIComponent(src+'|de')+'&q='+encodeURIComponent(line);
+  const ctl=new AbortController();const to=setTimeout(()=>ctl.abort(),12000);
+  try{const r=await fetch(u,{signal:ctl.signal});const j=await r.json();
+    const t=j&&j.responseData&&j.responseData.translatedText;
+    if(!t||/MYMEMORY WARNING|QUERY LENGTH|INVALID/i.test(t))throw new Error('mt');
+    return t.replace(/&#39;/g,"'").replace(/&quot;/g,'"').replace(/&amp;/g,'&');
+  }finally{clearTimeout(to)}
+}
+// Chinesischer Name: Zeile mit 2–4 Han-Zeichen
+function zhName(lines){const l=lines.find(x=>/^[\u3400-\u9fff]{2,4}$/.test(x.replace(/\s/g,'')));if(!l)return null;const c=l.replace(/\s/g,'');const two=/^(欧阳|司马|上官|诸葛|东方|皇甫|尉迟|公孙|慕容|长孙|宇文|司徒|夏侯)/.test(c);return{last:c.slice(0,two?2:1),first:c.slice(two?2:1)}}
+
+// ---------- Auswertung ----------
+const ORG=/\b(GmbH|AG|UG|KG|SE|OHG|GbR|e\.\s?V\.|Ltd\.?|Inc\.?|LLC|Corp\.?|S\.A\.|S\.r\.l\.|B\.V\.|Holding|Group|Gruppe|Werke?|Solutions|Consulting|Technologies)\b/i;
+const TITLE=/(Gesch[äa]ftsf[üu]hr|Leiter|Leitung|Manager|Director|Direktor|Head|CEO|CTO|CFO|COO|Vorstand|Inhaber|Founder|Gr[üu]nder|Partner|Berater|Consultant|Engineer|Ingenieur|Expert|Experte|Spezialist|Specialist|Vertrieb|Sales|Einkauf|Purchas|Projekt|Project|Entwickl|Develop|Assistent|Referent|Sachbearbeit|Officer|President|Prokurist|Account|Key|Technik|Operations|Marketing|Produkt|Product)/i;
+const STREET=/(stra(ß|ss)e|str\.|weg|platz|allee|gasse|ring|damm|ufer|chaussee|steig|pfad|road|street|st\.|avenue|ave\.|park)\s*\d+/i;
+const LABEL=/^(tel(efon)?|phone|fon|t|mobil(e)?|handy|cell|m|fax|f|e-?mail|e|mail|web|www|w|internet)\s*[.:]?\s*/i;
+
+function parse(text){
+  const out={};F.forEach(k=>out[k]='');
+  let lines=text.split(/\n|\s[·•|]\s/).map(l=>l.replace(/[|_~`«»•·]/g,' ').replace(/\s+/g,' ').trim()).filter(l=>l.length>1);
+  const all=lines.join('\n');
+  // E-Mail
+  const em=all.replace(/\s*@\s*/g,'@').match(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/);
+  if(em)out.email=em[0].toLowerCase();
+  // Web
+  const w=all.match(/\b((https?:\/\/)?(www\.)[A-Za-z0-9.-]+\.[A-Za-z]{2,}(\/\S*)?)/i);
+  if(w)out.url=w[1].toLowerCase();else if(out.email&&!/gmail|gmx|web\.de|yahoo|outlook|hotmail|icloud|t-online/.test(out.email))out.url='www.'+out.email.split('@')[1];
+  // Telefon
+  const used=new Set();
+  lines.forEach((l,i)=>{
+    if(/@/.test(l))return;
+    const nums=l.match(/(\+|\(?0)[\d\s\/().\-–]{6,}\d/g);if(!nums)return;
+    nums.forEach(n=>{
+      const digits=n.replace(/\D/g,'');if(digits.length<7||digits.length>16)return;
+      if(/^\d{5}$/.test(n.trim()))return;
+      const before=l.slice(0,l.indexOf(n)).toLowerCase();
+      if(/fax|\bf\b/.test(before))return;
+      const clean=n.replace(/[–]/g,'-').replace(/\s+/g,' ').trim();
+      const mob=/mobil|handy|cell|\bm\b/.test(before)||/^(\+49\s?\(?0?\)?\s?1[5-7]|01[5-7])/.test(clean.replace(/[\s\/-]/g,''));
+      if(mob&&!out.mobile)out.mobile=clean;else if(!mob&&!out.phone)out.phone=clean;else if(!out.mobile)out.mobile=clean;
+      used.add(i);
+    });
+  });
+  // Adresse
+  lines.forEach((l,i)=>{
+    const z=l.match(/\b(?:D-|DE-|A-|CH-)?(\d{4,5})\s+([A-ZÄÖÜ][A-Za-zÄÖÜäöüß.\- ]{1,40})/);
+    if(z&&!out.zip&&!/[+@]/.test(l)){
+      out.zip=z[1];out.city=z[2].replace(/\s+(Germany|Deutschland|Austria|Österreich|Schweiz|Switzerland)$/i,'').trim();used.add(i);
+      const pre=l.slice(0,z.index).replace(/[,·•|]+\s*$/,'').trim();
+      if(pre&&STREET.test(pre))out.street=pre;
+      else if(i>0&&(STREET.test(lines[i-1])||/\d+\s?[a-z]?$/i.test(lines[i-1]))&&!/[@+]/.test(lines[i-1])){out.street=lines[i-1];used.add(i-1)}
+    }
+  });
+  if(!out.street){const s=lines.findIndex(l=>STREET.test(l)&&!/@/.test(l));if(s>-1){out.street=lines[s].replace(/,.*$/,'');used.add(s)}}
+  const ct=all.match(/\b(Deutschland|Germany|Österreich|Austria|Schweiz|Switzerland|Netherlands|Niederlande|France|Frankreich|Italia|Italien|Polska|Polen|China|USA)\b/i);if(ct)out.country=ct[1];
+  else if(out.zip&&/^\d{5}$/.test(out.zip))out.country='Deutschland';
+  // Firma
+  let oi=lines.findIndex((l,i)=>!used.has(i)&&ORG.test(l)&&!/@/.test(l));
+  if(oi>-1){out.org=lines[oi];used.add(oi)}
+  // Name: 2–4 Wörter, Großbuchstaben, keine Ziffern, kein Titel-/Firmenwort
+  const local=(out.email.split('@')[0]||'').toLowerCase().replace(/[^a-z]/g,'');
+  let best=-1,bs=-99;
+  lines.forEach((l,i)=>{
+    if(used.has(i)||/\d|@|www|\.(de|com)/i.test(l)||ORG.test(l))return;
+    const ws=l.replace(/^(Dr\.|Prof\.|Dipl\.-?\w*\.?|Ing\.|Mag\.)\s*/gi,'').split(' ');
+    if(ws.length<2||ws.length>4)return;
+    let sc=0;
+    if(ws.every(x=>/^[A-ZÄÖÜ][a-zäöüßé'\-]+\.?$/.test(x)||/^(von|van|de|der|zu|al|el|bin|ibn|abu|bint)$/.test(x)))sc+=3;
+    if(TITLE.test(l))sc-=4;
+    const lw=ws[ws.length-1].toLowerCase().replace(/ä/g,'ae').replace(/ö/g,'oe').replace(/ü/g,'ue').replace(/ß/g,'ss').replace(/[^a-z]/g,'');
+    if(local&&lw.length>2&&local.includes(lw))sc+=5;
+    if(local&&local.includes(ws[0].toLowerCase().replace(/[^a-z]/g,'')))sc+=2;
+    sc-=i*0.2;
+    if(sc>bs){bs=sc;best=i}
+  });
+  if(best>-1&&bs>0){
+    const l=lines[best];used.add(best);
+    const ws=l.split(' ');const pre=[];while(ws.length>2&&/^(Dr\.|Prof\.|Dipl|Ing\.|Mag\.)/i.test(ws[0]))pre.push(ws.shift());
+    let li=ws.length-1;while(li>1&&/^(von|van|de|der|zu|al|el|bin|ibn|abu|bint)$/i.test(ws[li-1]))li--;
+    out.first=[...pre,...ws.slice(0,li)].join(' ');out.last=ws.slice(li).join(' ');
+    // Position: Nachbarzeile mit Titelwort, sonst Zeile direkt darunter
+    const cand=[best+1,best-1,best+2].filter(j=>j>=0&&j<lines.length&&!used.has(j));
+    const t=cand.find(j=>TITLE.test(lines[j]))??cand.find(j=>j===best+1&&!/\d|@/.test(lines[j]));
+    if(t!=null){out.title=lines[t];used.add(t)}
+  } else if(local&&/[._-]/.test(out.email.split('@')[0])){
+    const [a,b]=out.email.split('@')[0].split(/[._-]/);const cap=s=>s?s[0].toUpperCase()+s.slice(1):'';out.first=cap(a);out.last=cap(b);
+  }
+  if(!out.title){const t=lines.findIndex((l,i)=>!used.has(i)&&TITLE.test(l)&&!/\d|@/.test(l));if(t>-1){out.title=lines[t];used.add(t)}}
+  if(!out.org&&out.email){const d=out.email.split('@')[1].split('.');const n=d[d.length-2];if(n&&!/gmail|gmx|web|yahoo|outlook|hotmail|icloud|online/.test(n))out.org=n[0].toUpperCase()+n.slice(1)}
+  return out;
+}
+
+$('cam').addEventListener('change',async e=>{
+  const file=e.target.files[0];if(!file)return;
+  const sh=$('shot');sh.querySelector('img')?.remove();
+  const img=document.createElement('img');img.alt='Visitenkarte';img.src=URL.createObjectURL(file);sh.appendChild(img);sh.classList.add('has');$('empty').hidden=true;
+  status('Bild wird vorbereitet …','',true);
+  try{
+    const c=await prep(file);
+    const wk=await getWorker();
+    const {data}=await wk.recognize(c);
+    let text=norm(data.text||'');orig='';
+    const lines=text.split(/\n/).map(l=>l.trim()).filter(Boolean);
+    const foreign=lines.filter(l=>CJK.test(l)||ARA.test(l));
+    const trt=$('trt');trt.textContent='';trt.hidden=true;
+    let mtFail=false;
+    if(lang!=='lat'&&foreign.length){
+      status('Wird übersetzt …','',true);
+      orig=lines.join('\n');
+      const res=await Promise.all(foreign.map(l=>translate(l,MT[lang]).catch(()=>{mtFail=true;return null})));
+      const map=new Map();foreign.forEach((l,i)=>{if(res[i])map.set(l,res[i])});
+      text=lines.map(l=>map.get(l)||l).join('\n');
+      foreign.forEach(l=>{const tr=document.createElement('tr');const a=document.createElement('td');a.dir='auto';a.textContent=l;const b=document.createElement('td');b.textContent=map.get(l)||'– keine Übersetzung –';tr.append(a,b);trt.appendChild(tr)});
+      trt.hidden=false;
+    }
+    const r=parse(text);
+    if(lang==='zh'){const n=zhName(lines);if(n){r.first=n.first;r.last=n.last}}
+    F.forEach(k=>{if(k!=='note')$(k).value=r[k]||''});
+    $('raw').textContent=data.text||'';$('rawbox').hidden=false;
+    if(lang!=='lat'&&!foreign.length)status('Keine '+(lang==='zh'?'chinesischen':'arabischen')+' Zeichen gefunden – richtige Sprache gewählt?','err');
+    else if(mtFail)status('Erkannt, Übersetzung teilweise fehlgeschlagen (Internet?) – bitte prüfen.','err');
+    else status('Fertig – bitte kurz prüfen und Notizen ergänzen.','ok');
+    if(lang!=='lat')$('rawbox').open=true;
+  }catch(err){console.error(err);status('Konnte die Karte nicht lesen – Internet beim ersten Mal nötig. Felder ggf. selbst ausfüllen.','err')}
+  e.target.value='';
+});
+
+const esc=s=>String(s||'').replace(/\\/g,'\\\\').replace(/\r?\n/g,'\\n').replace(/([,;])/g,'\\$1');
+function vcard(v){
+  const note=(v.note?v.note+'\n\n':'')+'Gescannt am '+new Date().toLocaleDateString('de-DE')+(orig?'\n\nOriginal:\n'+orig:'');
+  const L=['BEGIN:VCARD','VERSION:3.0',`N:${esc(v.last)};${esc(v.first)};;;`,`FN:${esc([v.first,v.last].filter(Boolean).join(' ')||v.org||'Kontakt')}`];
+  if(v.org)L.push('ORG:'+esc(v.org));
+  if(v.title)L.push('TITLE:'+esc(v.title));
+  if(v.mobile)L.push('TEL;TYPE=CELL:'+esc(v.mobile));
+  if(v.phone)L.push('TEL;TYPE=WORK,VOICE:'+esc(v.phone));
+  if(v.email)L.push('EMAIL;TYPE=INTERNET,WORK:'+esc(v.email));
+  if(v.url)L.push('URL:'+esc(v.url));
+  if(v.street||v.city||v.zip||v.country)L.push(`ADR;TYPE=WORK:;;${esc(v.street)};${esc(v.city)};;${esc(v.zip)};${esc(v.country)}`);
+  L.push('NOTE:'+esc(note),'END:VCARD');
+  return L.join('\r\n')+'\r\n';
+}
+
+$('save').addEventListener('click',()=>{
+  const v={};F.forEach(k=>v[k]=$(k).value.trim());
+  if(!v.first&&!v.last&&!v.org){status('Bitte mindestens Name oder Firma eintragen.','err');return}
+  const txt=vcard(v);
+  // iOS Safari öffnet eine vCard direkt als Kontaktvorschau → "Neuen Kontakt erstellen"
+  location.href='data:text/vcard;charset=utf-8,'+encodeURIComponent(txt);
+  status('Jetzt „Neuen Kontakt erstellen“ tippen.','ok');
+});
+
+$('reset').addEventListener('click',()=>{
+  F.forEach(k=>$(k).value='');$('shot').querySelector('img')?.remove();$('shot').classList.remove('has');$('empty').hidden=false;$('rawbox').hidden=true;orig='';status('');window.scrollTo(0,0);
+});
+
+// Texterkennung schon im Hintergrund vorladen
+window.addEventListener('load',()=>{if(window.Tesseract)getWorker().then(()=>{if(!$('status').textContent.startsWith('Fertig')&&!$('shot').classList.contains('has'))status('Bereit.','ok')}).catch(()=>{})});
+}
+</script>
+</body>
+</html>
