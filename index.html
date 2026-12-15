@@ -68,6 +68,7 @@ details pre{white-space:pre-wrap;background:var(--card);border:1px solid var(--l
 <div class="status" id="status"></div>
 
 <form id="form" autocomplete="off" onsubmit="return false">
+  <label class="f"><span>Titel (z. B. Dr., Dipl.-Ing.)</span><input id="hon"></label>
   <div class="two">
     <label class="f"><span>Vorname</span><input id="first"></label>
     <label class="f"><span>Nachname</span><input id="last"></label>
@@ -100,7 +101,7 @@ details pre{white-space:pre-wrap;background:var(--card);border:1px solid var(--l
 <script>
 {
 const $=id=>document.getElementById(id);
-const F=['first','last','org','title','mobile','phone','email','url','street','zip','city','country','note'];
+const F=['hon','first','last','org','title','mobile','phone','email','url','street','zip','city','country','note'];
 let worker=null,wlang='',lang='lat',orig='';
 const LANGS={lat:['deu','eng'],zh:['chi_sim','chi_tra','eng'],ar:['ara','eng']};
 const MT={zh:'zh-CN',ar:'ar'};
@@ -111,15 +112,61 @@ document.querySelectorAll('.chip').forEach(b=>b.addEventListener('click',()=>{la
 
 const status=(t,cls,busy)=>{const s=$('status');s.className='status '+(cls||'');s.textContent='';if(busy){const d=document.createElement('div');d.className='spin';s.appendChild(d)}s.appendChild(document.createTextNode(t))};
 
-// Bild verkleinern + Graustufen + Kontrast für bessere Erkennung
+// Bild verkleinern + Graustufen + lokaler Schwellwert (entfernt Papierstruktur und Schatten)
+function binarize(g,W,H,p){
+  const I=new Float64Array((W+1)*(H+1));
+  for(let y=0;y<H;y++){let s=0;for(let x=0;x<W;x++){s+=g[y*W+x];I[(y+1)*(W+1)+x+1]=I[y*(W+1)+x+1]+s}}
+  const R=Math.max(8,Math.round(Math.max(W,H)/40)),T=0.12;
+  for(let y=0;y<H;y++){const y1=Math.max(0,y-R),y2=Math.min(H-1,y+R);
+    for(let x=0;x<W;x++){const x1=Math.max(0,x-R),x2=Math.min(W-1,x+R);
+      const cnt=(x2-x1+1)*(y2-y1+1),sum=I[(y2+1)*(W+1)+x2+1]-I[y1*(W+1)+x2+1]-I[(y2+1)*(W+1)+x1]+I[y1*(W+1)+x1];
+      const v=g[y*W+x]*cnt<sum*(1-T)?0:255,o=(y*W+x)*4;p[o]=p[o+1]=p[o+2]=v;p[o+3]=255}}
+}
+const KEEP=/@|^(Dr|Prof|Dipl|Ing|Mag|Tel|Fax|Mobil|M|T|F|E)\b/i;
+function keepWord(w){
+  const t=w.text.trim();if(!t)return false;
+  const an=(t.match(/[\p{L}\p{N}@]/gu)||[]).length;if(!an)return false;
+  if(KEEP.test(t))return w.confidence>=20;
+  if(/^\d+$/.test(t))return t.length>=3?w.confidence>=40:w.confidence>=70;
+  return an>=3?w.confidence>=25:w.confidence>=65;
+}
+function layout(data){
+  const L=[];
+  for(const b of data.blocks||[])for(const pa of b.paragraphs)for(const ln of pa.lines)L.push(ln);
+  L.sort((a,b)=>a.bbox.y0-b.bbox.y0);
+  const rows=[];
+  for(const ln of L){
+    const ws=ln.words.filter(keepWord);if(!ws.length)continue;
+    const conf=ws.reduce((a,w)=>a+w.confidence,0)/ws.length;
+    if(conf<50&&!ws.some(w=>w.text.includes('@')))continue;
+    const h=Math.max(...ws.map(w=>w.bbox.y1-w.bbox.y0));
+    const segs=[];let cur=[ws[0]];
+    for(let i=1;i<ws.length;i++){if(ws[i].bbox.x0-ws[i-1].bbox.x1>h*2.2){segs.push(cur);cur=[]}cur.push(ws[i])}
+    segs.push(cur);
+    rows.push(segs.map(s=>({t:s.map(w=>w.text).join(' '),x:s[0].bbox.x0,w:s[s.length-1].bbox.x1-s[0].bbox.x0})));
+  }
+  // Spalten: in Läufen mehrspaltiger Zeilen nach x-Position gruppieren
+  const out=[];let i=0;
+  while(i<rows.length){
+    if(rows[i].length<2){out.push(rows[i][0].t);i++;continue}
+    let j=i;while(j<rows.length&&rows[j].length>1)j++;
+    const run=rows.slice(i,j),xs=run.flat().map(s=>s.x).sort((a,b)=>a-b);
+    const span=Math.max(...run.flat().map(s=>s.x+s.w))-xs[0];
+    const starts=[xs[0]];for(const x of xs)if(x-starts[starts.length-1]>span*0.2)starts.push(x);
+    const col=x=>{let k=0;for(let c=0;c<starts.length;c++)if(x>=starts[c]-span*0.05)k=c;return k};
+    for(let c=0;c<starts.length;c++)for(const r of run){const t=r.filter(s=>col(s.x)===c).map(s=>s.t).join(' ');if(t)out.push(t)}
+    i=j;
+  }
+  return out.join('\n');
+}
 function prep(file){return new Promise((res,rej)=>{const img=new Image();img.onload=()=>{
-  const m=2000,k=Math.min(1,m/Math.max(img.width,img.height));
-  const c=document.createElement('canvas');c.width=Math.round(img.width*k);c.height=Math.round(img.height*k);
-  const x=c.getContext('2d');x.drawImage(img,0,0,c.width,c.height);
-  const d=x.getImageData(0,0,c.width,c.height),p=d.data;let lo=255,hi=0;
-  for(let i=0;i<p.length;i+=4){const g=.299*p[i]+.587*p[i+1]+.114*p[i+2];p[i]=g;if(g<lo)lo=g;if(g>hi)hi=g}
-  const r=Math.max(1,hi-lo);for(let i=0;i<p.length;i+=4){const g=(p[i]-lo)*255/r;p[i]=p[i+1]=p[i+2]=g}
-  x.putImageData(d,0,0);res(c)};img.onerror=rej;img.src=URL.createObjectURL(file)})}
+  const k=Math.min(2000/Math.max(img.width,img.height),3);
+  const W=Math.round(img.width*k),H=Math.round(img.height*k);
+  const c=document.createElement('canvas');c.width=W;c.height=H;
+  const x=c.getContext('2d',{willReadFrequently:true});x.drawImage(img,0,0,W,H);
+  const d=x.getImageData(0,0,W,H),p=d.data,g=new Float32Array(W*H);
+  for(let i=0,j=0;i<p.length;i+=4,j++)g[j]=.299*p[i]+.587*p[i+1]+.114*p[i+2];
+  binarize(g,W,H,p);x.putImageData(d,0,0);res(c)};img.onerror=rej;img.src=URL.createObjectURL(file)})}
 
 function getWorker(){
   if(worker&&wlang===lang)return worker;
@@ -155,9 +202,28 @@ const TITLE=/(Gesch[äa]ftsf[üu]hr|Leiter|Leitung|Manager|Director|Direktor|Hea
 const STREET=/(stra(ß|ss)e|str\.|weg|platz|allee|gasse|ring|damm|ufer|chaussee|steig|pfad|road|street|st\.|avenue|ave\.|park)\s*\d+/i;
 const LABEL=/^(tel(efon)?|phone|fon|t|mobil(e)?|handy|cell|m|fax|f|e-?mail|e|mail|web|www|w|internet)\s*[.:]?\s*/i;
 
+const LBL=/^\W*(tel(efon)?|phone|office|b[üu]ro|fon|mobil(e)?|handy|cell|fax|e-?mail|mail|web(site)?|internet|t|m|f|e|w)\W*$/i;
+// Akademische Titel (vorne) und Abschlüsse (hinten)
+const PRE=/^(Prof\.?|Dr\.?(\s?-?\s?Ing\.?|\s?rer\.\s?\w+\.|\s?med\.|\s?h\.\s?c\.)?|Dipl\.?\s?-?\s?(Ing|Kfm|Kffr|Kff|Inf|Phys|Chem|Math|Volksw|Betriebsw|Wirt\.?\s?-?\s?Ing|Wi\.?\s?-?\s?Ing)\.?(\s?\((FH|TH|BA|DH)\))?|Ing\.|Mag\.|Bc\.|Mgr\.)\s*/i;
+const SUF=/[,\s]+(M\.?\s?Sc\.?|B\.?\s?Sc\.?|M\.?\s?Eng\.?|B\.?\s?Eng\.?|M\.?\s?A\.|B\.?\s?A\.|MBA|LL\.?\s?M\.?|Ph\.?\s?D\.?|PhD|MSc|BSc)\s*$/i;
+function splitTitles(l){
+  let pre=[],suf=[],m;
+  while((m=l.match(PRE))&&m[0].trim()){pre.push(m[0].trim());l=l.slice(m[0].length)}
+  while((m=l.match(SUF))){suf.unshift(m[1].trim());l=l.slice(0,m.index)}
+  return{pre:pre.join(' '),suf:suf.join(', '),rest:l.replace(/,\s*$/,'').trim()};
+}
+// ß wird von der Texterkennung oft als B gelesen (StraBe → Straße)
+const fixSz=l=>/@|www\.|https?:/i.test(l)?l:l.replace(/([a-zäöü])B(?=[a-zäöü])/g,'$1ß');
+// Störzeichen am Zeilenanfang/-ende entfernen, reine Störzeilen verwerfen
+function clean(l){
+  l=l.replace(/^[^\p{L}\p{N}+(@]+/u,'').replace(/[^\p{L}\p{N}.)]+$/u,'').trim();
+  const good=(l.match(/[\p{L}\p{N}@+]/gu)||[]).length;
+  return (l.length<2||good/l.length<0.6)?'':l;
+}
+
 function parse(text){
   const out={};F.forEach(k=>out[k]='');
-  let lines=text.split(/\n|\s[·•|]\s/).map(l=>l.replace(/[|_~`«»•·]/g,' ').replace(/\s+/g,' ').trim()).filter(l=>l.length>1);
+  let lines=text.split(/\n|\s[·•|]\s/).map(l=>clean(fixSz(l.replace(/[|_~`«»•·]/g,' ').replace(/\s+/g,' ').trim()))).filter(Boolean);
   const all=lines.join('\n');
   // E-Mail
   const em=all.replace(/\s*@\s*/g,'@').match(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/);
@@ -165,67 +231,74 @@ function parse(text){
   // Web
   const w=all.match(/\b((https?:\/\/)?(www\.)[A-Za-z0-9.-]+\.[A-Za-z]{2,}(\/\S*)?)/i);
   if(w)out.url=w[1].toLowerCase();else if(out.email&&!/gmail|gmx|web\.de|yahoo|outlook|hotmail|icloud|t-online/.test(out.email))out.url='www.'+out.email.split('@')[1];
-  // Telefon
   const used=new Set();
+  lines.forEach((l,i)=>{if(/@|www\.|https?:/i.test(l)||LBL.test(l)||/:$/.test(l))used.add(i)});
+  // Telefon
   lines.forEach((l,i)=>{
     if(/@/.test(l))return;
     const nums=l.match(/(\+|\(?0)[\d\s\/().\-–]{6,}\d/g);if(!nums)return;
     nums.forEach(n=>{
       const digits=n.replace(/\D/g,'');if(digits.length<7||digits.length>16)return;
-      if(/^\d{5}$/.test(n.trim()))return;
-      const before=l.slice(0,l.indexOf(n)).toLowerCase();
-      if(/fax|\bf\b/.test(before))return;
-      const clean=n.replace(/[–]/g,'-').replace(/\s+/g,' ').trim();
-      const mob=/mobil|handy|cell|\bm\b/.test(before)||/^(\+49\s?\(?0?\)?\s?1[5-7]|01[5-7])/.test(clean.replace(/[\s\/-]/g,''));
-      if(mob&&!out.mobile)out.mobile=clean;else if(!mob&&!out.phone)out.phone=clean;else if(!out.mobile)out.mobile=clean;
+      let before=l.slice(0,l.indexOf(n)).toLowerCase();
+      if(!before.trim()&&i>0&&LBL.test(lines[i-1]))before=lines[i-1].toLowerCase();
       used.add(i);
+      if(/fax|\bf\b/.test(before))return;
+      const c=n.replace(/[–]/g,'-').replace(/\s+/g,' ').trim();
+      const mob=/mobil|handy|cell|\bm\b/.test(before)||/^(\+49\(?0?\)?1[5-7]|01[5-7])/.test(c.replace(/[\s\/-]/g,''));
+      if(mob&&!out.mobile)out.mobile=c;else if(!mob&&!out.phone)out.phone=c;else if(!out.mobile)out.mobile=c;
     });
   });
-  // Adresse
+  // Adresse: nur die erste nehmen, alle weiteren Adresszeilen ignorieren
+  const ZIP=/\b(?:D-|DE-|A-|CH-)?(\d{4,5})\s+([A-ZÄÖÜ][A-Za-zÄÖÜäöüß.\- ]{1,40})/;
   lines.forEach((l,i)=>{
-    const z=l.match(/\b(?:D-|DE-|A-|CH-)?(\d{4,5})\s+([A-ZÄÖÜ][A-Za-zÄÖÜäöüß.\- ]{1,40})/);
-    if(z&&!out.zip&&!/[+@]/.test(l)){
-      out.zip=z[1];out.city=z[2].replace(/\s+(Germany|Deutschland|Austria|Österreich|Schweiz|Switzerland)$/i,'').trim();used.add(i);
-      const pre=l.slice(0,z.index).replace(/[,·•|]+\s*$/,'').trim();
-      if(pre&&STREET.test(pre))out.street=pre;
-      else if(i>0&&(STREET.test(lines[i-1])||/\d+\s?[a-z]?$/i.test(lines[i-1]))&&!/[@+]/.test(lines[i-1])){out.street=lines[i-1];used.add(i-1)}
-    }
+    const z=l.match(ZIP);
+    if(!z||/[+@]/.test(l))return;
+    used.add(i);
+    if(out.zip)return;
+    out.zip=z[1];out.city=z[2].replace(/\s+(Germany|Deutschland|Austria|Österreich|Schweiz|Switzerland)$/i,'').trim();
+    const pre=l.slice(0,z.index).replace(/[,|]+\s*$/,'').trim();
+    if(pre&&STREET.test(pre))out.street=pre;
+    else if(i>0&&(STREET.test(lines[i-1])||/\d+\s?[a-z]?$/i.test(lines[i-1]))&&!/[@+]/.test(lines[i-1])){out.street=lines[i-1];used.add(i-1)}
   });
-  if(!out.street){const s=lines.findIndex(l=>STREET.test(l)&&!/@/.test(l));if(s>-1){out.street=lines[s].replace(/,.*$/,'');used.add(s)}}
+  lines.forEach((l,i)=>{if((STREET.test(l)||/^postfach/i.test(l))&&!/@/.test(l)){if(!out.street)out.street=l.replace(/,.*$/,'');used.add(i)}});
   const ct=all.match(/\b(Deutschland|Germany|Österreich|Austria|Schweiz|Switzerland|Netherlands|Niederlande|France|Frankreich|Italia|Italien|Polska|Polen|China|USA)\b/i);if(ct)out.country=ct[1];
   else if(out.zip&&/^\d{5}$/.test(out.zip))out.country='Deutschland';
+  lines.forEach((l,i)=>{if(/^(Deutschland|Germany|Österreich|Austria|Schweiz|Switzerland)$/i.test(l))used.add(i)});
   // Firma
-  let oi=lines.findIndex((l,i)=>!used.has(i)&&ORG.test(l)&&!/@/.test(l));
+  let oi=lines.findIndex((l,i)=>!used.has(i)&&ORG.test(l));
   if(oi>-1){out.org=lines[oi];used.add(oi)}
-  // Name: 2–4 Wörter, Großbuchstaben, keine Ziffern, kein Titel-/Firmenwort
+  // Name: 2–4 Wörter (ohne Titel), Großbuchstaben, keine Ziffern
   const local=(out.email.split('@')[0]||'').toLowerCase().replace(/[^a-z]/g,'');
-  let best=-1,bs=-99;
+  let best=-1,bs=-99,bt=null;
   lines.forEach((l,i)=>{
-    if(used.has(i)||/\d|@|www|\.(de|com)/i.test(l)||ORG.test(l))return;
-    const ws=l.replace(/^(Dr\.|Prof\.|Dipl\.-?\w*\.?|Ing\.|Mag\.)\s*/gi,'').split(' ');
+    if(used.has(i)||/\d/.test(l)||ORG.test(l))return;
+    const t=splitTitles(l);const ws=t.rest.split(' ').filter(Boolean);
     if(ws.length<2||ws.length>4)return;
     let sc=0;
-    if(ws.every(x=>/^[A-ZÄÖÜ][a-zäöüßé'\-]+\.?$/.test(x)||/^(von|van|de|der|zu|al|el|bin|ibn|abu|bint)$/.test(x)))sc+=3;
-    if(TITLE.test(l))sc-=4;
+    if(ws.every(x=>/^[A-ZÄÖÜ][a-zäöüßé'\-]+\.?$/.test(x)||/^(von|van|de|der|zu|al|el|bin|ibn|abu|bint)$/i.test(x)))sc+=3;
+    if(t.pre||t.suf)sc+=3;
+    if(TITLE.test(t.rest))sc-=4;
     const lw=ws[ws.length-1].toLowerCase().replace(/ä/g,'ae').replace(/ö/g,'oe').replace(/ü/g,'ue').replace(/ß/g,'ss').replace(/[^a-z]/g,'');
     if(local&&lw.length>2&&local.includes(lw))sc+=5;
     if(local&&local.includes(ws[0].toLowerCase().replace(/[^a-z]/g,'')))sc+=2;
     sc-=i*0.2;
-    if(sc>bs){bs=sc;best=i}
+    if(sc>bs){bs=sc;best=i;bt=t}
   });
   if(best>-1&&bs>0){
-    const l=lines[best];used.add(best);
-    const ws=l.split(' ');const pre=[];while(ws.length>2&&/^(Dr\.|Prof\.|Dipl|Ing\.|Mag\.)/i.test(ws[0]))pre.push(ws.shift());
+    used.add(best);
+    const ws=bt.rest.split(' ').filter(Boolean);
     let li=ws.length-1;while(li>1&&/^(von|van|de|der|zu|al|el|bin|ibn|abu|bint)$/i.test(ws[li-1]))li--;
-    out.first=[...pre,...ws.slice(0,li)].join(' ');out.last=ws.slice(li).join(' ');
+    out.first=ws.slice(0,li).join(' ');out.last=ws.slice(li).join(' ');
+    out.hon=bt.pre;out.suf=bt.suf;
     // Position: Nachbarzeile mit Titelwort, sonst Zeile direkt darunter
-    const cand=[best+1,best-1,best+2].filter(j=>j>=0&&j<lines.length&&!used.has(j));
-    const t=cand.find(j=>TITLE.test(lines[j]))??cand.find(j=>j===best+1&&!/\d|@/.test(lines[j]));
+    const cand=[best+1,best-1,best+2].filter(j=>j>=0&&j<lines.length&&!used.has(j)&&!/\d{3}/.test(lines[j]));
+    const t=cand.find(j=>TITLE.test(lines[j]))??cand.find(j=>j===best+1&&/^[\p{L} &\/.,-]+$/u.test(lines[j]));
     if(t!=null){out.title=lines[t];used.add(t)}
   } else if(local&&/[._-]/.test(out.email.split('@')[0])){
     const [a,b]=out.email.split('@')[0].split(/[._-]/);const cap=s=>s?s[0].toUpperCase()+s.slice(1):'';out.first=cap(a);out.last=cap(b);
   }
-  if(!out.title){const t=lines.findIndex((l,i)=>!used.has(i)&&TITLE.test(l)&&!/\d|@/.test(l));if(t>-1){out.title=lines[t];used.add(t)}}
+  if(!out.title){const t=lines.findIndex((l,i)=>!used.has(i)&&TITLE.test(l)&&!/\d{3}/.test(l));if(t>-1){out.title=lines[t];used.add(t)}}
+  if(out.title)out.title=out.title.replace(/[^\p{L}\p{N}&\/(). ,-]/gu,'').replace(/\s+/g,' ').trim();
   if(!out.org&&out.email){const d=out.email.split('@')[1].split('.');const n=d[d.length-2];if(n&&!/gmail|gmx|web|yahoo|outlook|hotmail|icloud|online/.test(n))out.org=n[0].toUpperCase()+n.slice(1)}
   return out;
 }
@@ -238,8 +311,8 @@ $('cam').addEventListener('change',async e=>{
   try{
     const c=await prep(file);
     const wk=await getWorker();
-    const {data}=await wk.recognize(c);
-    let text=norm(data.text||'');orig='';
+    const {data}=await wk.recognize(c,{},{text:true,blocks:true});
+    let text=norm(lang==='lat'?(layout(data)||data.text||''):(data.text||''));orig='';
     const lines=text.split(/\n/).map(l=>l.trim()).filter(Boolean);
     const foreign=lines.filter(l=>CJK.test(l)||ARA.test(l));
     const trt=$('trt');trt.textContent='';trt.hidden=true;
@@ -255,8 +328,8 @@ $('cam').addEventListener('change',async e=>{
     }
     const r=parse(text);
     if(lang==='zh'){const n=zhName(lines);if(n){r.first=n.first;r.last=n.last}}
-    F.forEach(k=>{if(k!=='note')$(k).value=r[k]||''});
-    $('raw').textContent=data.text||'';$('rawbox').hidden=false;
+    F.forEach(k=>{if(k!=='note')$(k).value=r[k]||''});if(r.suf)$('hon').value=[r.hon,r.suf].filter(Boolean).join(' / ');
+    $('raw').textContent=lines.join('\n');$('rawbox').hidden=false;
     if(lang!=='lat'&&!foreign.length)status('Keine '+(lang==='zh'?'chinesischen':'arabischen')+' Zeichen gefunden – richtige Sprache gewählt?','err');
     else if(mtFail)status('Erkannt, Übersetzung teilweise fehlgeschlagen (Internet?) – bitte prüfen.','err');
     else status('Fertig – bitte kurz prüfen und Notizen ergänzen.','ok');
@@ -268,7 +341,7 @@ $('cam').addEventListener('change',async e=>{
 const esc=s=>String(s||'').replace(/\\/g,'\\\\').replace(/\r?\n/g,'\\n').replace(/([,;])/g,'\\$1');
 function vcard(v){
   const note=(v.note?v.note+'\n\n':'')+'Gescannt am '+new Date().toLocaleDateString('de-DE')+(orig?'\n\nOriginal:\n'+orig:'');
-  const L=['BEGIN:VCARD','VERSION:3.0',`N:${esc(v.last)};${esc(v.first)};;;`,`FN:${esc([v.first,v.last].filter(Boolean).join(' ')||v.org||'Kontakt')}`];
+  const L=['BEGIN:VCARD','VERSION:3.0',`N:${esc(v.last)};${esc(v.first)};;${esc(v.hon)};`,`FN:${esc([v.hon,v.first,v.last].filter(Boolean).join(' ')||v.org||'Kontakt')}`];
   if(v.org)L.push('ORG:'+esc(v.org));
   if(v.title)L.push('TITLE:'+esc(v.title));
   if(v.mobile)L.push('TEL;TYPE=CELL:'+esc(v.mobile));
