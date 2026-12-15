@@ -1,0 +1,28 @@
+{
+  "name": "Icons erzeugen",
+  "on": {
+    "push": {
+      "paths": [
+        "logo.svg",
+        ".github/workflows/icons.yml"
+      ]
+    },
+    "workflow_dispatch": null
+  },
+  "permissions": {
+    "contents": "write"
+  },
+  "jobs": {
+    "render": {
+      "runs-on": "ubuntu-latest",
+      "steps": [
+        {
+          "uses": "actions/checkout@v4"
+        },
+        {
+          "run": "sudo apt-get update -qq && sudo apt-get install -y -qq librsvg2-bin\nrsvg-convert -w 180 -h 180 logo.svg -o icon.png\nrsvg-convert -w 512 -h 512 logo.svg -o icon-512.png\nrsvg-convert -w 32 -h 32 logo.svg -o favicon.png\ngit config user.name github-actions\ngit config user.email github-actions@users.noreply.github.com\ngit add icon.png icon-512.png favicon.png\ngit diff --cached --quiet || git commit -m 'Icons aus logo.svg erzeugt'\ngit push\n"
+        }
+      ]
+    }
+  }
+}
